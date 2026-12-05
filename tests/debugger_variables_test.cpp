@@ -3,6 +3,7 @@
 
 #include <cassert>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <vector>
@@ -94,13 +95,14 @@ static const DebugDwarfVariable* findVariable(const DebugDwarfVariableView& view
 }
 
 int main() {
+    const std::string phase8Root = std::filesystem::absolute("tests/fixtures/debugger-phase8").string();
     const std::vector<unsigned char> elf = readFile("tests/fixtures/debugger-phase8/build/bin/amd64/debugger-phase8.elf",
                                                      "../tests/fixtures/debugger-phase8/build/bin/amd64/debugger-phase8.elf");
     char sha[65] = {};
     assert(DebugDwarfComputeSha256(elf.data(), elf.size(), sha, sizeof(sha)));
     static DebugDwarfMapper mapper = {};
     DebugDwarfError error = DebugDwarfError::None;
-    const bool loaded = DebugDwarfMapperLoad(&mapper, "D:/dev/guideXOS_Developer_Studio/tests/fixtures/debugger-phase8",
+    const bool loaded = DebugDwarfMapperLoad(&mapper, phase8Root.c_str(),
                                 "phase8", "native", "amd64", "build/bin/amd64/debugger-phase8.elf",
                                 elf.size(), sha, 9, elf.data(), elf.size(), 9, &error);
     assert(loaded);
@@ -144,11 +146,12 @@ int main() {
 
     const std::vector<unsigned char> phase9Elf = readFile("tests/fixtures/debugger-phase9/build/bin/amd64/debugger-phase9.elf",
                                                             "../tests/fixtures/debugger-phase9/build/bin/amd64/debugger-phase9.elf");
+    const std::string phase9Root = std::filesystem::absolute("tests/fixtures/debugger-phase9").string();
     char phase9Sha[65] = {};
     assert(DebugDwarfComputeSha256(phase9Elf.data(), phase9Elf.size(), phase9Sha, sizeof(phase9Sha)));
     static DebugDwarfMapper phase9Mapper = {};
     error = DebugDwarfError::None;
-    assert(DebugDwarfMapperLoad(&phase9Mapper, "D:/dev/guideXOS_Developer_Studio/tests/fixtures/debugger-phase9",
+    assert(DebugDwarfMapperLoad(&phase9Mapper, phase9Root.c_str(),
                                 "phase9", "native", "amd64", "build/bin/amd64/debugger-phase9.elf",
                                 phase9Elf.size(), phase9Sha, 9, phase9Elf.data(), phase9Elf.size(), 9, &error));
     assert(phase9Mapper.debugInfoReady && phase9Mapper.debugInfoCompilationUnitCount == 2);
@@ -209,7 +212,7 @@ int main() {
     char malformedSha[65] = {};
     assert(DebugDwarfComputeSha256(malformed.data(), malformed.size(), malformedSha, sizeof(malformedSha)));
     error = DebugDwarfError::None;
-    assert(!DebugDwarfMapperLoad(&malformedMapper, "D:/dev/guideXOS_Developer_Studio/tests/fixtures/debugger-phase9",
+    assert(!DebugDwarfMapperLoad(&malformedMapper, phase9Root.c_str(),
                                  "phase9", "native", "amd64", "build/bin/amd64/debugger-phase9.elf",
                                  malformed.size(), malformedSha, 9, malformed.data(), malformed.size(), 10, &error));
     assert(error != DebugDwarfError::None);

@@ -374,6 +374,63 @@ endforeach()
 # can direct its output to an isolated staging directory for qualification.
 option(GUIDEXOS_BUILD_NATIVE_ELF "Build the Native ELF shell with CMake" OFF)
 set(GUIDEXOS_SERVER_ROOT "" CACHE PATH "guideXOS Server checkout")
+
+# The debugger source tests consume generated, ignored Native ELF artifacts.
+# Build them through each fixture's checked-in recipe before the DWARF suites.
+if(WIN32)
+    set(_guidexos_debugger_fixture_sdk_include "")
+    if(GUIDEXOS_SERVER_ROOT AND EXISTS "${GUIDEXOS_SERVER_ROOT}/sdk/include")
+        set(_guidexos_debugger_fixture_sdk_include "${GUIDEXOS_SERVER_ROOT}/sdk/include")
+    else()
+        get_filename_component(_guidexos_developer_repos_root "${CMAKE_CURRENT_SOURCE_DIR}" DIRECTORY)
+        set(_guidexos_sibling_server_root "${_guidexos_developer_repos_root}/guideXOSServer")
+        if(EXISTS "${_guidexos_sibling_server_root}/sdk/include")
+            set(_guidexos_debugger_fixture_sdk_include "${_guidexos_sibling_server_root}/sdk/include")
+        endif()
+    endif()
+    if(NOT _guidexos_debugger_fixture_sdk_include)
+        message(FATAL_ERROR
+            "Debugger fixture generation needs GUIDEXOS_SERVER_ROOT or a sibling guideXOSServer checkout with sdk/include")
+    endif()
+
+    find_program(GUIDEXOS_DEBUGGER_FIXTURE_POWERSHELL NAMES pwsh.exe powershell.exe pwsh powershell)
+    find_program(GUIDEXOS_DEBUGGER_FIXTURE_CLANG NAMES clang++.exe clang++ HINTS "C:/Program Files/LLVM/bin")
+    find_program(GUIDEXOS_DEBUGGER_FIXTURE_LLD NAMES ld.lld.exe ld.lld HINTS "C:/Program Files/LLVM/bin")
+    find_program(GUIDEXOS_DEBUGGER_FIXTURE_READELF
+        NAMES llvm-readelf.exe llvm-readelf readelf.exe readelf
+        HINTS "C:/Program Files/LLVM/bin" "C:/mingw64/bin")
+    if(NOT GUIDEXOS_DEBUGGER_FIXTURE_POWERSHELL OR
+       NOT GUIDEXOS_DEBUGGER_FIXTURE_CLANG OR
+       NOT GUIDEXOS_DEBUGGER_FIXTURE_LLD OR
+       NOT GUIDEXOS_DEBUGGER_FIXTURE_READELF)
+        message(FATAL_ERROR
+            "Debugger fixture CTest setup needs PowerShell, LLVM clang++/ld.lld, and llvm-readelf/readelf")
+    endif()
+    get_filename_component(_guidexos_debugger_fixture_toolchain_root "${GUIDEXOS_DEBUGGER_FIXTURE_CLANG}" DIRECTORY)
+    get_filename_component(_guidexos_debugger_fixture_lld_root "${GUIDEXOS_DEBUGGER_FIXTURE_LLD}" DIRECTORY)
+    if(NOT "${_guidexos_debugger_fixture_toolchain_root}" STREQUAL "${_guidexos_debugger_fixture_lld_root}")
+        message(FATAL_ERROR "Debugger fixture clang++ and ld.lld must come from the same toolchain directory")
+    endif()
+
+    add_test(NAME developer_studio_debugger_fixtures_setup
+        COMMAND "${GUIDEXOS_DEBUGGER_FIXTURE_POWERSHELL}"
+            -NoProfile
+            -ExecutionPolicy Bypass
+            -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/build-debugger-elf-fixtures.ps1"
+            -SdkInclude "${_guidexos_debugger_fixture_sdk_include}"
+            -ToolchainRoot "${_guidexos_debugger_fixture_toolchain_root}"
+            -ReadElfPath "${GUIDEXOS_DEBUGGER_FIXTURE_READELF}")
+    set_tests_properties(developer_studio_debugger_fixtures_setup PROPERTIES
+        FIXTURES_SETUP debugger_elf_fixtures
+        RUN_SERIAL TRUE)
+    set_tests_properties(
+        developer_studio_debugger_structured_variables_test
+        developer_studio_debugger_variables_test
+        developer_studio_debugger_watches_test
+        developer_studio_debugger_conditional_breakpoints_test
+        PROPERTIES FIXTURES_REQUIRED debugger_elf_fixtures)
+endif()
+
 set(GUIDEXOS_TARGET_ARCHITECTURE "amd64" CACHE STRING "Native ELF target architecture")
 set_property(CACHE GUIDEXOS_TARGET_ARCHITECTURE PROPERTY STRINGS amd64 arm64)
 set(GUIDEXOS_NATIVE_ELF_OUTPUT_DIR "" CACHE PATH

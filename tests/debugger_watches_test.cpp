@@ -2,6 +2,7 @@
 
 #include "test_check.h"
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <vector>
@@ -168,6 +169,7 @@ int main() {
     TEST_CHECK(exitCode == 0 && initializedOnSmallStack);
 #endif
 
+    const std::string phase10Root = std::filesystem::absolute("tests/fixtures/debugger-phase10").string();
     const std::vector<unsigned char> elf = readFile(
         "tests/fixtures/debugger-phase10/build/bin/amd64/debugger-phase10.elf",
         "../tests/fixtures/debugger-phase10/build/bin/amd64/debugger-phase10.elf");
@@ -175,7 +177,7 @@ int main() {
     TEST_CHECK(DebugDwarfComputeSha256(elf.data(), elf.size(), sha, sizeof(sha)));
     static DebugDwarfMapper mapper = {};
     DebugDwarfError error = DebugDwarfError::None;
-    TEST_CHECK(DebugDwarfMapperLoad(&mapper, "D:/dev/guideXOS_Developer_Studio/tests/fixtures/debugger-phase10",
+    TEST_CHECK(DebugDwarfMapperLoad(&mapper, phase10Root.c_str(),
                                 "phase10", "native", "amd64", "build/bin/amd64/debugger-phase10.elf",
                                 elf.size(), sha, 9, elf.data(), elf.size(), 11, &error));
     const uint64_t inspectAddress = findFunctionAddress(mapper, "inspect");
