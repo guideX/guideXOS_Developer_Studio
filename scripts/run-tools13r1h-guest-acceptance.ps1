@@ -1,12 +1,14 @@
 [CmdletBinding()]
 param(
+    [ValidateSet('TOOLS13R1H', 'TOOLS_RECOVERY4')]
+    [string]$Task = 'TOOLS13R1H',
     [switch]$RunGuest,
-    [string]$EspPath = 'D:\dev\DeveloperStudio_TOOLS\out\TOOLS-RECOVERY2-guest-image\ESP',
+    [string]$EspPath = '',
     [string]$SourceRoot = 'D:\dev\DeveloperStudio_TOOLS',
-    [string]$ServerRoot = 'D:\dev\guideXOSServer_TOOLS_RECOVERY2',
+    [string]$ServerRoot = '',
     [string]$QacCliPath = '',
     [string]$QemuPath = '',
-    [string]$CompatibilityDispositionReport = 'D:\dev\DeveloperStudio_TOOLS\docs\TOOLS_RECOVERY2_GUEST_PREREQUISITES.md',
+    [string]$CompatibilityDispositionReport = '',
     [string]$QacAuthorizationPath = '',
     [string]$EvidenceRoot = '',
     [ValidateRange(60, 3600)][int]$AdmissionTimeoutSeconds = 1800,
@@ -16,7 +18,21 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$ExpectedTreeSha256 = '3A6F841FF079BB827939E5BE9C880CD78E0882D637E25C0A908BA18D4BE465E4'
+if ($Task -eq 'TOOLS_RECOVERY4') {
+    if ([string]::IsNullOrWhiteSpace($EspPath)) { $EspPath = 'D:\dev\guideXOSServer_TOOLS_RECOVERY3_BUILD2\out\TOOLS-RECOVERY3-guest-image\ESP' }
+    if ([string]::IsNullOrWhiteSpace($ServerRoot)) { $ServerRoot = 'D:\dev\guideXOSServer_TOOLS_RECOVERY3_BUILD2' }
+    if ([string]::IsNullOrWhiteSpace($CompatibilityDispositionReport)) { $CompatibilityDispositionReport = 'D:\dev\DeveloperStudio_TOOLS\docs\TOOLS_RECOVERY4_NATIVE_GUEST_ACCEPTANCE.md' }
+    $ExpectedTreeSha256 = 'B8144426A586412E4294F9EEF400591EE26947FF4043525456A86B48AFE627A4'
+    $ExpectedEspFileCount = 12
+    $ExpectedEspBytes = 72782257L
+} else {
+    if ([string]::IsNullOrWhiteSpace($EspPath)) { $EspPath = 'D:\dev\DeveloperStudio_TOOLS\out\TOOLS-RECOVERY2-guest-image\ESP' }
+    if ([string]::IsNullOrWhiteSpace($ServerRoot)) { $ServerRoot = 'D:\dev\guideXOSServer_TOOLS_RECOVERY2' }
+    if ([string]::IsNullOrWhiteSpace($CompatibilityDispositionReport)) { $CompatibilityDispositionReport = 'D:\dev\DeveloperStudio_TOOLS\docs\TOOLS_RECOVERY2_GUEST_PREREQUISITES.md' }
+    $ExpectedTreeSha256 = '3A6F841FF079BB827939E5BE9C880CD78E0882D637E25C0A908BA18D4BE465E4'
+    $ExpectedEspFileCount = 23
+    $ExpectedEspBytes = 74220848L
+}
 $ExpectedElfSha256 = '9CBC32163417A553B38A1F01EF69CDBAF49B99C58B9D63D0F06E2E9A31C1AC16'
 $ExpectedElfSize = 1262228L
 $PackageRelative = 'Apps\DeveloperStudio'
@@ -62,20 +78,31 @@ function Get-CanonicalEspIdentity {
     $comparison = [System.Comparison[object]]{ param($a, $b) [StringComparer]::Ordinal.Compare($a.Path, $b.Path) }
     [Array]::Sort($items, $comparison)
 
-    $utf8 = [System.Text.UTF8Encoding]::new($false)
-    $buffer = [IO.MemoryStream]::new()
-    try {
-        foreach ($item in $items) {
-            $pathBytes = $utf8.GetBytes($item.Path)
-            $buffer.Write([BitConverter]::GetBytes([long]$pathBytes.Length), 0, 8)
-            $buffer.Write($pathBytes, 0, $pathBytes.Length)
-            $buffer.Write([BitConverter]::GetBytes([long]$item.Length), 0, 8)
-            $file = [IO.File]::OpenRead($item.FullName)
-            try { $file.CopyTo($buffer) } finally { $file.Dispose() }
-        }
+    if ($Task -eq 'TOOLS_RECOVERY4') {
+        $records = @($items | ForEach-Object {
+            $fileHash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+            $_.Path + "`t" + $_.Length.ToString([Globalization.CultureInfo]::InvariantCulture) + "`t" + $fileHash
+        })
+        $canonicalText = ($records -join "`n") + "`n"
+        $canonicalBytes = [System.Text.UTF8Encoding]::new($false).GetBytes($canonicalText)
         $sha = [Security.Cryptography.SHA256]::Create()
-        try { $digest = [BitConverter]::ToString($sha.ComputeHash($buffer.ToArray())).Replace('-', '') } finally { $sha.Dispose() }
-    } finally { $buffer.Dispose() }
+        try { $digest = [BitConverter]::ToString($sha.ComputeHash($canonicalBytes)).Replace('-', '') } finally { $sha.Dispose() }
+    } else {
+        $utf8 = [System.Text.UTF8Encoding]::new($false)
+        $buffer = [IO.MemoryStream]::new()
+        try {
+            foreach ($item in $items) {
+                $pathBytes = $utf8.GetBytes($item.Path)
+                $buffer.Write([BitConverter]::GetBytes([long]$pathBytes.Length), 0, 8)
+                $buffer.Write($pathBytes, 0, $pathBytes.Length)
+                $buffer.Write([BitConverter]::GetBytes([long]$item.Length), 0, 8)
+                $file = [IO.File]::OpenRead($item.FullName)
+                try { $file.CopyTo($buffer) } finally { $file.Dispose() }
+            }
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try { $digest = [BitConverter]::ToString($sha.ComputeHash($buffer.ToArray())).Replace('-', '') } finally { $sha.Dispose() }
+        } finally { $buffer.Dispose() }
+    }
     return [pscustomobject]@{
         FileCount = $items.Count
         PayloadBytes = [long](($items | Measure-Object Length -Sum).Sum)
@@ -88,7 +115,7 @@ function Assert-StaticInputs {
     param([string]$Root)
 
     $identity = Get-CanonicalEspIdentity -Root $Root
-    if ($identity.FileCount -ne 23 -or $identity.PayloadBytes -ne 74220848L -or $identity.Sha256 -cne $ExpectedTreeSha256) {
+    if ($identity.FileCount -ne $ExpectedEspFileCount -or $identity.PayloadBytes -ne $ExpectedEspBytes -or $identity.Sha256 -cne $ExpectedTreeSha256) {
         throw "ESP identity mismatch: files=$($identity.FileCount) bytes=$($identity.PayloadBytes) sha256=$($identity.Sha256)"
     }
 
@@ -136,14 +163,15 @@ function Assert-StaticInputs {
 function Assert-GuestAuthorizations {
     if (-not (Test-Path -LiteralPath $CompatibilityDispositionReport -PathType Leaf)) { throw 'Compatibility disposition report is missing.' }
     $report = Get-Content -Raw -LiteralPath $CompatibilityDispositionReport
-    if ($report -notmatch 'TOOLS13R1H_EXPERIMENTAL_NONRELEASE_APPROVED') {
+    $experimentalMarker = $Task + '_EXPERIMENTAL_NONRELEASE_APPROVED'
+    if ($report -notmatch [regex]::Escape($experimentalMarker)) {
         throw 'Guest launch is blocked: the report does not record the unresolved-version experimental disposition.'
     }
     if ([string]::IsNullOrWhiteSpace($QacAuthorizationPath) -or -not (Test-Path -LiteralPath $QacAuthorizationPath -PathType Leaf)) {
-        throw 'Guest launch is blocked: provide a recorded TOOLS13R1H QAC authorization JSON before reservation.'
+        throw "Guest launch is blocked: provide a recorded $Task QAC authorization JSON before reservation."
     }
     $authorization = Get-Content -Raw -LiteralPath $QacAuthorizationPath | ConvertFrom-Json
-    if ($authorization.scope -ne 'TOOLS13R1H' -or $authorization.status -ne 'approved' -or
+    if ($authorization.scope -ne $Task -or $authorization.status -ne 'approved' -or
         [string]::IsNullOrWhiteSpace([string]$authorization.authorizedBy) -or
         [string]::IsNullOrWhiteSpace([string]$authorization.date) -or
         $authorization.basis -notin @('net-support-handoff', 'independent-tools-lane') -or
@@ -570,7 +598,10 @@ $authorization = Assert-GuestAuthorizations
 if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { throw 'RunGuest requires an interactive console for paced, observed guest input.' }
 Import-Module $QacModulePath -Force
 
-if ([string]::IsNullOrWhiteSpace($EvidenceRoot)) { $EvidenceRoot = Join-Path ([IO.Path]::GetTempPath()) 'guidexos-tools13r1h' }
+if ([string]::IsNullOrWhiteSpace($EvidenceRoot)) {
+    $evidenceName = if ($Task -eq 'TOOLS_RECOVERY4') { 'guidexos-tools-recovery4' } else { 'guidexos-tools13r1h' }
+    $EvidenceRoot = Join-Path ([IO.Path]::GetTempPath()) $evidenceName
+}
 $EvidenceRoot = [IO.Path]::GetFullPath($EvidenceRoot)
 [void](New-Item -ItemType Directory -Force -Path $EvidenceRoot)
 $runId = [Guid]::NewGuid().ToString('N')
@@ -862,7 +893,7 @@ if ($reservationId) {
 }
 $observations = @($script:ObservationCases.Values | Sort-Object case)
 $manifest = [pscustomobject]@{
-    task = 'TOOLS13R1H'
+    task = $Task
     runId = $runId
     startedAtUtc = $startedAtUtc.ToString('o')
     completedAtUtc = [DateTime]::UtcNow.ToString('o')
