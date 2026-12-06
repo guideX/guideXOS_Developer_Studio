@@ -23,7 +23,7 @@ No reservation was requested or queued, and no QEMU process was launched.
 
 ## Repository preflight
 
-| Checkout | Branch | HEAD | Preflight state |
+| Checkout | Branch | Preflight HEAD | Preflight state |
 | --- | --- | --- | --- |
 | `D:\dev\DeveloperStudio_TOOLS` | `DEVELOPER_STUDIO_TOOLS` | `c756aad7dbbf7a0ce28566a53f694db64d8e7194` | Expected HEAD; only this report and the runner adaptation are changed. |
 | `D:\dev\guideXOSServer_TOOLS_RECOVERY3_BUILD2` | `codex/tools-recovery3-server-runtime` | `fd34f6e4e2df569f7ca2db1e78c17b12cab129cc` | Expected recovered runtime HEAD; pre-existing untracked `out/TOOLS-RECOVERY3-guest-image/` and `out/TOOLS-RECOVERY3-validation/` were preserved. |
@@ -66,7 +66,7 @@ Source review in the recovered Server checkout found the native window bridge co
 
 The hosted bridge tests in the recovered checkout cover compositor creation, distinct returned handles, focus and input routing, invalid handles, cleanup, and memory-span boundary checks. ABI layout assertions keep the 57 host-call slots append-only and `sizeof(gx_host_calls) == 464`. The recovery brief reports 56/56 Debug and 56/56 Release checks; the preflight found the test sources but no stored result log to independently verify those totals. No test suite was run for this report. These checks do not establish equivalence to the unavailable historical bridge.
 
-The Server input path includes key-up events. Modifier behavior is still unverified in the guest, so the planned acceptance prefers menu navigation until input is observed. No GUI, compositor, loader, allocation, crash, or cleanup behavior can be claimed from this static review.
+The Server input path includes key-up events. Modifier behavior is still unverified in the guest, so the planned acceptance prefers menu navigation until input is observed. No guest runtime result for the GUI, compositor startup, loader, allocation, crash, or cleanup can be claimed from this static review.
 
 ## Runner preparation
 
