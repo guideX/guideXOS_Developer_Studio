@@ -174,9 +174,9 @@ function Assert-GuestAuthorizations {
     if ($authorization.scope -ne $Task -or $authorization.status -ne 'approved' -or
         [string]::IsNullOrWhiteSpace([string]$authorization.authorizedBy) -or
         [string]::IsNullOrWhiteSpace([string]$authorization.date) -or
-        $authorization.basis -notin @('net-support-handoff', 'independent-tools-lane') -or
+        $authorization.basis -notin @('net-support-handoff', 'independent-tools-lane', 'user-priority-authorization') -or
         [string]::IsNullOrWhiteSpace([string]$authorization.evidence)) {
-        throw 'QAC authorization record is incomplete. Required: scope, approved status, author, date, handoff/independent lane basis, and evidence reference.'
+        throw 'QAC authorization record is incomplete. Required: scope, approved status, author, date, handoff/independent/user-priority basis, and evidence reference.'
     }
     try { [void][DateTime]::Parse([string]$authorization.date) } catch { throw 'QAC authorization date is invalid.' }
     return [pscustomobject]@{

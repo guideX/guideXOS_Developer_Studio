@@ -1,25 +1,18 @@
 # TOOLS_RECOVERY4 Native Guest Acceptance
 
-**Outcome: `TOOLS_RECOVERY4_READY_PENDING_AUTHORIZATION`**
+**Outcome: `TOOLS_RECOVERY4_ENVIRONMENT_BLOCKED`**
 
-Preflight and preparation-only validation are complete. No guest boot or Developer Studio interaction was attempted. This report records an experimental native compatibility qualification, not production release certification.
+The hosted window bridge regressions passed in both configurations. The single authorized guarded-runner attempt timed out at QAC admission before a QEMU child or guest boot. This is an experimental native compatibility qualification, not production release certification.
 
-Captured 2026-12-05 17:08 PST (2026-12-06 01:08 UTC).
+Captured 2026-12-07 15:33 PST (2026-12-07 23:33 UTC).
 
 ## Authorization and QAC status
 
-The request requires current, run-specific user authorization and evidence that the shared QAC lane was released by its current owner or that an independent Tools lane was authorized. The supplied recovery brief records prior approval for non-release testing with the unresolved platform minimum, but it does not supply current run-specific authorization or lane-handoff evidence. An empty QAC status is not treated as release of the .NET Support priority. The version-policy marker required by the runner is `TOOLS_RECOVERY4_EXPERIMENTAL_NONRELEASE_APPROVED`; it records only the prior experimental, non-release disposition and does not authorize a guest run.
+The user explicitly authorized one Tools Recovery4 run and priority over the .NET Support testing baton, conditional on not interrupting an active QAC session. The guard recorded this as `user-priority-authorization` in `out/TOOLS-RECOVERY4-guest-acceptance/TOOLS_RECOVERY4-authorization.json`. The policy marker `TOOLS_RECOVERY4_EXPERIMENTAL_NONRELEASE_APPROVED` records only the previously approved experimental, non-release version disposition; it does not certify production compatibility.
 
-QAC was checked read-only through its CLI at the time above:
+The fresh pre-run status/list/queue snapshot at `2026-12-07T23:28:49Z` showed QAC Online (2.0.0, PID 13956), zero QEMU processes, zero managed sessions, zero reservations, and an empty queue. No active session was interrupted. The snapshot is preserved at `D:\dev\guideXOSServer_TOOLS_RECOVERY3_BUILD2\out\TOOLS-RECOVERY4-guest-acceptance\qac-pre-run-status-list-queue.txt`.
 
-- Coordinator: Online, guideXOS QAC 2.0.0, PID 13956.
-- QEMU processes: 0, foreign QEMU processes: 0.
-- Managed sessions: 0, queued reservations: 0, blocked reservations: 0.
-- `list`: 0 reservations; `queue`: 0 queued reservations.
-- Current owner handoff / independent Tools lane authorization: not evidenced.
-- Run-specific Tools guest authorization: not evidenced.
-
-No reservation was requested or queued, and no QEMU process was launched.
+The guarded `qac run` request then failed with exit code 2 and `Coordinator unavailable: Coordinator operation timed out.` It produced no reservation ID and no QEMU child. The runner stopped at `qac-ended-before-qemu-ready`; no retry was made. A separate post-run status/list/queue check at `2026-12-07T23:33:17Z` showed QAC Online, zero QEMU processes, zero managed sessions, zero reservations, and an empty queue. The post-run snapshot is preserved beside the pre-run snapshot. No existing session was interrupted and no owned reservation or QEMU resource remained.
 
 ## Repository preflight
 
@@ -64,23 +57,25 @@ The package validator reported `package_content_audit=PASS`. The accepted AMD64 
 
 Source review in the recovered Server checkout found the native window bridge connected through the loader's `request_window` and `request_window_ex` host calls. The bridge allocates a real `KernelApp` window, verifies the returned ID against the compositor-owned window, retains each live window under its runtime identity, paints and presents frames, and routes paint, focus/blur, keyboard down/up, mouse, and close events. Invalid or foreign handles are rejected by runtime-and-window lookup; cleanup closes that runtime's windows and removes its events. Host-call pointer checks constrain callback spans to the loaded ELF image or stack, with full-frame source-span validation on presentation.
 
-The hosted bridge tests in the recovered checkout cover compositor creation, distinct returned handles, focus and input routing, invalid handles, cleanup, and memory-span boundary checks. ABI layout assertions keep the 57 host-call slots append-only and `sizeof(gx_host_calls) == 464`. The recovery brief reports 56/56 Debug and 56/56 Release checks; the preflight found the test sources but no stored result log to independently verify those totals. No test suite was run for this report. These checks do not establish equivalence to the unavailable historical bridge.
+The recovered host-test script was rerun before requesting the guest slot. It passed **56/56 checks in Debug** and **56/56 in Release**, both with exit code 0. Full output is preserved at `D:\dev\guideXOSServer_TOOLS_RECOVERY3_BUILD2\out\TOOLS-RECOVERY4-hosted-regressions\window-bridge-Debug.log` and `...\window-bridge-Release.log`; the corresponding binaries are in the new `out/validation/` directory. The test source covers compositor creation, distinct returned handles, focus and input routing, invalid handles, cleanup, and memory-span boundary checks. ABI layout assertions keep the 57 host-call slots append-only and `sizeof(gx_host_calls) == 464`. These checks do not establish equivalence to the unavailable historical bridge.
 
 The Server input path includes key-up events. Modifier behavior is still unverified in the guest, so the planned acceptance prefers menu navigation until input is observed. No guest runtime result for the GUI, compositor startup, loader, allocation, crash, or cleanup can be claimed from this static review.
 
 ## Runner preparation
 
-The recovered [QAC guest acceptance runner](../scripts/run-tools13r1h-guest-acceptance.ps1) originally hard-coded a Recovery2 ESP and TOOLS13R1H authorization scope. It now accepts `-Task TOOLS_RECOVERY4`, validates the Recovery3 image identity and its canonical hash recipe, uses Recovery4 authorization scope and experimental marker, and records the selected task. The existing TOOLS13R1H defaults and hash procedure remain selected by default.
+The recovered [QAC guest acceptance runner](../scripts/run-tools13r1h-guest-acceptance.ps1) originally hard-coded a Recovery2 ESP and TOOLS13R1H authorization scope. It now accepts `-Task TOOLS_RECOVERY4`, validates the Recovery3 image identity and its canonical hash recipe, uses Recovery4 authorization scope and experimental marker, accepts the explicit user-priority authorization basis, and records the selected task. The existing TOOLS13R1H defaults and hash procedure remain selected by default.
 
 Preparation was validated by parsing the PowerShell script and invoking it without `-RunGuest` using the Recovery3 ESP, recovered Server root, QAC CLI, QEMU executable, and this report path. The runner validated the ESP and package and ended with:
 
 `PREPARE_ONLY: no QAC reservation requested; no QEMU process launched.`
 
-For a later authorized run, the runner invokes QEMU through `qac.exe run --project DeveloperStudio --mode acceptance`, verifies the QAC-owned child identity, captures serial and QMP output and screenshots, and provides paced, bounded keyboard and mouse input. Observation records require a screenshot after input; QMP acknowledgement alone is not accepted as GUI evidence. Shutdown uses QMP `quit`, then verifies the QEMU child exit and terminal QAC reservation state. Admission and guest-runtime bounds default to 1,800 and 1,200 seconds. The tested preparation command did not include `-RunGuest` or an authorization record.
+The guarded run used the verified ESP and the recorded authorization. It revalidated the source and private ESP hashes and package, then started QAC CLI PID 22812. The QAC operation timed out before it returned a reservation or launched QEMU. Runner ID: `20b321182d634c3baed041d7f72b2ce4`; QMP port 62037 was only a candidate and was never owned by QEMU. The run manifest records `qacExitCode=2`, empty reservation ID, `qemuPid=0`, and `qualificationOutcome=NO_GUEST_RUN`. The runner's own final QAC CLI snapshots timed out too; the later external post-run snapshot succeeded and confirmed zero sessions and QEMU processes. The CLI process exited, no QAC reservation was created, and no QEMU process remained.
+
+The runner's managed path uses `qac.exe run --project DeveloperStudio --mode acceptance`, verifies QAC child identity, captures serial/QMP/screenshots, and provides paced, bounded keyboard and mouse input. Observation records require a screenshot after input; QMP acknowledgement alone is not accepted as GUI evidence. Shutdown uses QMP `quit`, then verifies the QEMU child exit and terminal QAC reservation state. Admission and guest-runtime bounds remain 1,800 and 1,200 seconds.
 
 ## Guest boot and application acceptance
 
-No guest attempt occurred. Bootloader startup, kernel initialization, FAT availability, desktop/compositor initialization, package discovery, ELF load, application entry, window creation, first frame, and input response are all **not observed**. There are no Recovery4 serial logs, QMP transcripts, screenshots, or guest diagnostics.
+No guest boot occurred. Bootloader startup, kernel initialization, FAT availability, desktop/compositor initialization, package discovery, ELF load, application entry, window creation, first frame, and input response are all **not observed**. There are no guest serial logs, QMP transcript, screenshots, or guest diagnostics. The run directory retains the private ESP, manifest, authorization hash, host trace, and QAC timeout logs.
 
 | Essential test | Result |
 | --- | --- |
@@ -90,15 +85,12 @@ No guest attempt occurred. Bootloader startup, kernel initialization, FAT availa
 | D — Task List TODO/FIXME navigation | Not run |
 | E — Back/Forward navigation history | Not run |
 
-Optional checks were not attempted. No guest runtime failure was observed because there was no boot. QAC shutdown, QEMU exit verification, reservation release, and owned-session cleanup are not applicable; no reservation or session was created by this qualification attempt.
+Optional checks were not attempted. No guest runtime failure was observed because there was no boot. No shutdown or reservation release was necessary because QAC never returned a reservation or launched QEMU; the post-run QAC census confirmed no owned or unrelated session remained active.
+
+The fixture's four source files contain no TODO or FIXME markers. Even if the guest had started, Test D could not navigate to a task result using this unchanged fixture. The verified ESP was not modified to add markers.
 
 ## Remaining gate and next phase
 
-Remain at `TOOLS_RECOVERY4_READY_PENDING_AUTHORIZATION` until both of these are recorded for this run:
+The single authorized runner attempt was consumed by the QAC operation timeout before guest startup. Do not retry automatically. Further guest execution requires a new explicit instruction and a responsive QAC admission path. Test D also needs a fixture with TODO/FIXME results or must remain unverified; this qualification did not alter the verified fixture. Do not start a subsequent phase automatically. Do not change version metadata or bypass loader enforcement. The unresolved minimum-version semantics remain experimental and non-release.
 
-1. Current explicit user authorization for the Tools Recovery4 guest run.
-2. Evidence of .NET Support lane release by its current owner, or authorization of an independent Tools lane.
-
-At that point, take one fresh QAC status/list/queue snapshot, confirm the lane and ownership contract, and perform at most one QAC-managed AMD64 boot. Do not start another run or a subsequent phase automatically. Do not change version metadata or bypass loader enforcement. The unresolved minimum-version semantics remain experimental and non-release.
-
-Runner and report changes are committed locally in the Tools repository; no push was made. The commit ID is included in the final handoff.
+Runner, report, and this run-outcome update are committed locally in the Tools repository; no push was made. Commit IDs are included in the final handoff. The Server's pre-existing untracked Recovery3 evidence remains intact; Recovery4 logs and run artifacts are new untracked evidence under `out/TOOLS-RECOVERY4-hosted-regressions/` and `out/TOOLS-RECOVERY4-guest-acceptance/`.
