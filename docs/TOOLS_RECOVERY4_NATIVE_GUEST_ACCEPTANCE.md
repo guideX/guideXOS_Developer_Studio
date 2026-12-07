@@ -25,7 +25,7 @@ The guarded `qac run` request then failed with exit code 2 and `Coordinator unav
 
 No reset, clean, stash, rebase, branch switch, push, or production Server change was made. The QAC CLI status build used ignored build output only; no QAC source was changed.
 
-The post-run status check found new local work in `D:\dev\guideXOSServer`: HEAD remains `36b396fcc834a5dd976439c19a4c1f2e9d360776`, with modifications to `kernel/core/main.cpp` and `kernel/core/pit.cpp`, plus untracked `docs/PHYSICAL1.md`. These were absent from the initial preflight and were preserved without inspection or modification.
+The post-run status check found that `D:\dev\guideXOSServer` had advanced from its preflight HEAD `36b396fcc834a5dd976439c19a4c1f2e9d360776` to `0ad340eb6e003c589d4de3efc93d2a9bb1f0de88` (matching `origin/main`). Its working tree also has modifications to `kernel/core/main.cpp` and `kernel/core/pit.cpp`, plus untracked `docs/PHYSICAL1.md`. These changes appeared after initial preflight and were preserved without inspection or modification by this qualification.
 
 ## ESP and application identity
 
