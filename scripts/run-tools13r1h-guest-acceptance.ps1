@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('TOOLS13R1H', 'TOOLS_RECOVERY4')]
+    [ValidateSet('TOOLS13R1H', 'TOOLS_RECOVERY4', 'TOOLS_RECOVERY4R1')]
     [string]$Task = 'TOOLS13R1H',
     [switch]$RunGuest,
     [string]$EspPath = '',
@@ -18,7 +18,14 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-if ($Task -eq 'TOOLS_RECOVERY4') {
+if ($Task -eq 'TOOLS_RECOVERY4R1') {
+    if ([string]::IsNullOrWhiteSpace($EspPath)) { $EspPath = 'D:\dev\DeveloperStudio_TOOLS\out\TOOLS_RECOVERY4R1\ESP' }
+    if ([string]::IsNullOrWhiteSpace($ServerRoot)) { $ServerRoot = 'D:\dev\guideXOSServer_TOOLS_RECOVERY3_BUILD2' }
+    if ([string]::IsNullOrWhiteSpace($CompatibilityDispositionReport)) { $CompatibilityDispositionReport = 'D:\dev\DeveloperStudio_TOOLS\docs\TOOLS_RECOVERY4R1_QAC_AND_FIXTURE.md' }
+    $ExpectedTreeSha256 = '413D392C81EC0DEF668605DC65D5B19E29F4216EEF4FB5D8D9528D7F84B5F169'
+    $ExpectedEspFileCount = 12
+    $ExpectedEspBytes = 72783013L
+} elseif ($Task -eq 'TOOLS_RECOVERY4') {
     if ([string]::IsNullOrWhiteSpace($EspPath)) { $EspPath = 'D:\dev\guideXOSServer_TOOLS_RECOVERY3_BUILD2\out\TOOLS-RECOVERY3-guest-image\ESP' }
     if ([string]::IsNullOrWhiteSpace($ServerRoot)) { $ServerRoot = 'D:\dev\guideXOSServer_TOOLS_RECOVERY3_BUILD2' }
     if ([string]::IsNullOrWhiteSpace($CompatibilityDispositionReport)) { $CompatibilityDispositionReport = 'D:\dev\DeveloperStudio_TOOLS\docs\TOOLS_RECOVERY4_NATIVE_GUEST_ACCEPTANCE.md' }
@@ -78,7 +85,7 @@ function Get-CanonicalEspIdentity {
     $comparison = [System.Comparison[object]]{ param($a, $b) [StringComparer]::Ordinal.Compare($a.Path, $b.Path) }
     [Array]::Sort($items, $comparison)
 
-    if ($Task -eq 'TOOLS_RECOVERY4') {
+    if ($Task -in @('TOOLS_RECOVERY4', 'TOOLS_RECOVERY4R1')) {
         $records = @($items | ForEach-Object {
             $fileHash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
             $_.Path + "`t" + $_.Length.ToString([Globalization.CultureInfo]::InvariantCulture) + "`t" + $fileHash
@@ -131,6 +138,26 @@ function Assert-StaticInputs {
         if (-not (Test-Path -LiteralPath (Join-Path $Root $relative) -PathType Leaf)) { throw "Required ESP file is missing: $relative" }
     }
 
+    if ($Task -eq 'TOOLS_RECOVERY4R1') {
+        $mainLines = [IO.File]::ReadAllLines((Join-Path $Root "$FixtureRelative\main.cpp"))
+        $helperLines = [IO.File]::ReadAllLines((Join-Path $Root "$FixtureRelative\helpers.cpp"))
+        if ($mainLines.Count -lt 4 -or $mainLines[3] -cne '    // TODO: Verify Task List navigation to this source line.') {
+            throw 'Corrected fixture TODO is missing from main.cpp line 4.'
+        }
+        if ($helperLines.Count -lt 4 -or $helperLines[3] -cne '    // FIXME: Verify Task List navigation across project files.') {
+            throw 'Corrected fixture FIXME is missing from helpers.cpp line 4.'
+        }
+        foreach ($relative in @("$FixtureRelative\README.md", "$FixtureRelative\main.cpp", "$FixtureRelative\helpers.cpp", "$FixtureRelative\helpers.h")) {
+            $bytes = [IO.File]::ReadAllBytes((Join-Path $Root $relative))
+            if ([Array]::IndexOf($bytes, [byte]13) -ge 0) { throw "Corrected fixture must use LF line endings: $relative" }
+            if ($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191) {
+                throw "Corrected fixture file must be UTF-8 without a BOM: $relative"
+            }
+            try { [void][Text.UTF8Encoding]::new($false, $true).GetString($bytes) }
+            catch { throw "Corrected fixture file is not valid UTF-8: $relative" }
+        }
+    }
+
     $manifestPath = Join-Path $Root "$PackageRelative\app.json"
     $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
     if ($manifest.version -ne '0.1.0' -or $manifest.minGuideXOSVersion -ne '0.5.0') { throw 'The staged Developer Studio version fields changed.' }
@@ -171,6 +198,29 @@ function Assert-GuestAuthorizations {
         throw "Guest launch is blocked: provide a recorded $Task QAC authorization JSON before reservation."
     }
     $authorization = Get-Content -Raw -LiteralPath $QacAuthorizationPath | ConvertFrom-Json
+    if ($Task -eq 'TOOLS_RECOVERY4') {
+        throw 'The one-time Recovery4 authorization is historical. Use TOOLS_RECOVERY4R1 with current project-owner and QAC-lane approvals.'
+    }
+    if ($Task -eq 'TOOLS_RECOVERY4R1') {
+        $today = (Get-Date).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+        $ownerApproval = $authorization.projectOwnerAuthorization
+        $laneApproval = $authorization.qacLaneAuthorization
+        if ($authorization.scope -ne $Task -or $authorization.status -ne 'approved' -or
+            $authorization.authorizedOperation -ne 'one AMD64 guest acceptance run' -or
+            $null -eq $ownerApproval -or $null -eq $laneApproval -or
+            [string]::IsNullOrWhiteSpace([string]$ownerApproval.authorizedBy) -or
+            [string]::IsNullOrWhiteSpace([string]$ownerApproval.evidence) -or
+            [string]::IsNullOrWhiteSpace([string]$laneApproval.authorizedBy) -or
+            [string]::IsNullOrWhiteSpace([string]$laneApproval.evidence) -or
+            $laneApproval.architecture -ne 'AMD64' -or $laneApproval.mode -ne 'acceptance' -or
+            [string]$ownerApproval.date -ne $today -or [string]$laneApproval.date -ne $today) {
+            throw "Current TOOLS_RECOVERY4R1 authorization is incomplete or stale. Required: today's projectOwnerAuthorization and AMD64 acceptance qacLaneAuthorization, each with author and evidence, plus authorizedOperation='one AMD64 guest acceptance run'."
+        }
+        return [pscustomobject]@{
+            Authorization = $authorization
+            Sha256 = (Get-FileHash -LiteralPath $QacAuthorizationPath -Algorithm SHA256).Hash
+        }
+    }
     if ($authorization.scope -ne $Task -or $authorization.status -ne 'approved' -or
         [string]::IsNullOrWhiteSpace([string]$authorization.authorizedBy) -or
         [string]::IsNullOrWhiteSpace([string]$authorization.date) -or
@@ -599,7 +649,7 @@ if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { throw 'Run
 Import-Module $QacModulePath -Force
 
 if ([string]::IsNullOrWhiteSpace($EvidenceRoot)) {
-    $evidenceName = if ($Task -eq 'TOOLS_RECOVERY4') { 'guidexos-tools-recovery4' } else { 'guidexos-tools13r1h' }
+    $evidenceName = if ($Task -in @('TOOLS_RECOVERY4', 'TOOLS_RECOVERY4R1')) { 'guidexos-tools-recovery4r1' } else { 'guidexos-tools13r1h' }
     $EvidenceRoot = Join-Path ([IO.Path]::GetTempPath()) $evidenceName
 }
 $EvidenceRoot = [IO.Path]::GetFullPath($EvidenceRoot)
@@ -873,6 +923,8 @@ try {
 $reservationId = if ($qacState.ReservationId) { $qacState.ReservationId } else { $reservationId }
 $qemuPid = if ($qemuPid -gt 0) { $qemuPid } else { [int]$qacState.QemuPid }
 $finalCensus = Get-QacSnapshot -CliPath $resolvedQac -Prefix 'final' -Directory $script:RunEvidenceDirectory
+$finalCensusResponsive = $finalCensus.status.ExitCode -eq 0 -and $finalCensus.list.ExitCode -eq 0 -and $finalCensus.queue.ExitCode -eq 0
+$cleanupVerificationDetail = 'not-verified'
 $reservationInspection = $null
 if ($reservationId) {
     $inspectText = (& $resolvedQac inspect $reservationId 2>&1 | Out-String)
@@ -886,10 +938,24 @@ if ($reservationId) {
         $stateName = [string]$reservationInspection.state
         $reservationTerminal = if ($qacState.Launched) { $stateName -eq 'Released' } else { $stateName -in @('Cancelled', 'Released', 'Expired') }
     }
-    $cleanupVerified = $reservationTerminal -and -not $qacState.RecoveryRequired -and
+    $cleanupVerified = $finalCensusResponsive -and $reservationTerminal -and -not $qacState.RecoveryRequired -and
         $finalCensus.list.Text -notmatch [regex]::Escape($reservationId) -and (Test-OwnedQemuGone -ProcessId $qemuPid)
+    $cleanupVerificationDetail = if ($cleanupVerified) { 'reservation-terminal-and-owned-child-absence-confirmed' }
+        elseif (-not $finalCensusResponsive) { 'coordinator-snapshot-unavailable; reservation-cleanup-unverified' }
+        elseif (-not $reservationTerminal) { 'reservation-terminal-state-not-confirmed' }
+        elseif ($qacState.RecoveryRequired) { 'qac-recovery-required' }
+        else { 'reservation-or-owned-child-still-present' }
 } elseif ($qacStarted -and $qacProcess.HasExited -and -not $qacState.Launched -and -not $qacState.ReservationId) {
-    $cleanupVerified = $true
+    $ownerReservationPattern = '(?im)^\s*[A-Fa-f0-9]{32}\s+\|[^\r\n]*\(PID ' + [regex]::Escape([string]$qacProcess.Id) + '\)'
+    $ownerReservationAbsent = $finalCensus.list.Text -notmatch $ownerReservationPattern
+    $lateReservationPossible = $qacExitCode -eq 2
+    $cleanupVerified = $finalCensusResponsive -and $ownerReservationAbsent -and
+        (Test-OwnedQemuGone -ProcessId $qemuPid) -and -not $lateReservationPossible
+    $cleanupVerificationDetail = if ($lateReservationPossible) { 'qac-exit-2-without-id; delayed-reservation-cannot-be-excluded; owner-review-required' }
+        elseif ($cleanupVerified) { 'responsive-qac-census-confirmed-no-runner-owned-reservation-or-child' }
+        elseif (-not $finalCensusResponsive) { 'coordinator-snapshot-unavailable; possible-late-reservation-unverified' }
+        elseif (-not $ownerReservationAbsent) { 'runner-owned-reservation-still-listed' }
+        else { 'runner-owned-qemu-child-still-present' }
 }
 $observations = @($script:ObservationCases.Values | Sort-Object case)
 $manifest = [pscustomobject]@{
@@ -914,6 +980,7 @@ $manifest = [pscustomobject]@{
     shutdownReason = $shutdownReason
     reservationInspection = $reservationInspection
     cleanupVerified = $cleanupVerified
+    cleanupVerification = $cleanupVerificationDetail
     operatorObservations = $observations
     qualificationOutcome = if ($qacState.Launched) { 'INCOMPLETE_REQUIRES_SCREENSHOT_AND_SERIAL_REVIEW' } else { 'NO_GUEST_RUN' }
     optionalTestsAttempted = $false
@@ -922,6 +989,8 @@ $manifest = [pscustomobject]@{
 
 if ($qacStarted -and -not $qacProcess.HasExited) {
     Write-Host "CLEANUP INCOMPLETE: QAC CLI PID $($qacProcess.Id) remains under QAC ownership. No process was forcibly terminated. Evidence: $script:RunEvidenceDirectory" -ForegroundColor Red
+} elseif (-not $cleanupVerified -and $qacStarted) {
+    Write-Host "CLEANUP UNVERIFIED: QAC did not confirm that the runner-owned reservation and QEMU child are gone. No process was forcibly terminated. Evidence: $script:RunEvidenceDirectory" -ForegroundColor Red
 } else {
     Write-Host "QAC CLI exit=$qacExitCode; reservation=$reservationId; cleanupVerified=$cleanupVerified"
     if ($qacState.Launched) { Write-Host "Guest outcome remains INCOMPLETE until screenshots and serial evidence are reviewed: $script:RunEvidenceDirectory" }
@@ -930,4 +999,5 @@ if ($qacStarted -and -not $qacProcess.HasExited) {
 
 if ($qacStarted) { $qacProcess.Dispose() }
 if (-not $cleanupVerified) { exit 2 }
+if ($qacStarted -and $null -ne $qacExitCode -and $qacExitCode -ne 0) { exit $qacExitCode }
 exit 0
