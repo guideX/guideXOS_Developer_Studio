@@ -199,4 +199,4 @@ Validation completed:
 - Existing hosted Task List smoke: NOT RUN; its required host Server executable is absent. This is an offline fixture/runner validation, not hosted scanner or guest acceptance.
 - No QAC reservation command or QEMU launch was issued.
 
-Local commit: pending.
+Tools changes and report committed locally in 054d729cfb12e36360aaab5e9d409d48a90b50f8. This documentation closeout is a follow-up local commit; neither commit was pushed.
